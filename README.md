@@ -1,134 +1,192 @@
-# English Hate Speech Detection
+# Detecting Hate Speech in English-Language Comments on Threads: Model Comparison and Error Analysis
 
-English Hate Speech Detection using Machine Learning and TF-IDF with Error Analysis.
+## Project Overview
 
-## 1. Project Overview
+This project focuses on detecting hate speech in English-language comments collected from Threads using supervised machine learning techniques. It implements a binary text classification system to distinguish between **Hate** and **Non-Hate** comments.
 
-This project develops a supervised machine learning approach to classify English social media comments into two categories: **Hate** and **Non-Hate**.
+The project compares three machine learning classifiers: Logistic Regression, Complement Naive Bayes and Linear Support Vector Machine (SVM). A Majority-Class baseline is also included to provide a reference for evaluating the classification performance.
 
-The dataset consists of 1,427 English comments collected from Threads across five domains:
+The implementation uses a combined word-level and character-level Term Frequency–Inverse Document Frequency (TF-IDF) representation. Model performance is evaluated using accuracy, precision, recall and F1-score, followed by confusion matrix analysis and examination of classification errors.
 
-- American Election
-- Islamophobia
-- Racism (Black/White)
-- Cyberbullying
-- LGBTQ+ Issues
+## Research Objectives
 
-The project compares three machine learning classifiers and a majority-class baseline to evaluate their performance in hate speech detection.
+1. To implement a TF-IDF-based machine learning classification pipeline for detecting hate speech in English Threads comments.
+2. To evaluate and compare the performance of Logistic Regression, Complement Naive Bayes and Linear SVM against a Majority-Class baseline.
+3. To analyse classification errors and identify the strengths and limitations of the evaluated models.
 
-## 2. Dataset Information
+## Dataset
 
-The dataset contains 1,427 comments with the following distribution:
+The dataset consists of **1,427 English-language comments** collected from Threads.
 
-| Class | Number of Comments |
-|---|---:|
-| Hate | 394 |
-| Non-Hate | 1,033 |
-| **Total** | **1,427** |
+| Label | Number of Comments | Percentage |
+|---|---:|---:|
+| Hate | 394 | 27.61% |
+| Non-Hate | 1,033 | 72.39% |
+| **Total** | **1,427** | **100%** |
 
-The dataset contains five attributes:
+The dataset contains the following columns:
 
-- ID
-- Domain
-- Original Comment
-- Cleaned Comment
-- Label
+- `ID`: Unique identifier for each comment.
+- `Original Comment`: Original text collected from Threads.
+- `Cleaned Comment`: Preprocessed text used for classification.
+- `Label`: Manually assigned classification label (Hate or Non-Hate).
 
-The cleaned comments are used as input features, while the Label column serves as the target variable.
+The `Cleaned Comment` column is used as the input for the classification pipeline.
 
-## 3. Machine Learning Models
+**Note:** The dataset is not necessarily included in this repository. Ensure that you have the necessary permission before sharing the original dataset publicly.
 
-Four classification models are implemented:
+## Methodology
 
-1. Majority-Class Classifier (baseline)
-2. Logistic Regression
-3. Complement Naive Bayes
-4. Linear Support Vector Machine (SVM)
+### 1. Data Preparation
 
-TF-IDF is used for feature extraction with a maximum of 5,000 features and a word n-gram range of (1, 2).
+The dataset is loaded and checked before model development. A stratified 80:20 train-test split is applied using `random_state=42` to maintain the class distribution across both subsets.
 
-## 4. Experimental Setup
+- Training set: 1,141 comments
+- Testing set: 286 comments
 
-The dataset is divided into training and testing sets using an 80:20 stratified split with a random state of 42.
+### 2. Feature Representation
 
-The models are evaluated using:
+A combined TF-IDF approach is used to represent the text numerically.
 
-- Accuracy
-- Precision
-- Recall
-- F1-score
-- Confusion Matrix
+- **Word-level TF-IDF:** Uses unigrams and bigrams (`ngram_range=(1, 2)`).
+- **Character-level TF-IDF:** Uses character n-grams ranging from 3 to 5 characters (`ngram_range=(3, 5)`).
 
-Linear SVM is selected for further error analysis based on its overall performance.
+The combined representation produces **68,954 features**. TF-IDF vectorisation is incorporated into the model pipelines to ensure that feature fitting takes place within the training folds during cross-validation.
 
-## 5. Model Performance
+### 3. Machine Learning Models
 
-| Model | Accuracy | Precision | Recall | F1-score |
-|---|---:|---:|---:|---:|
-| Majority-Class Classifier | 0.7238 | 0.0000 | 0.0000 | 0.0000 |
-| Logistic Regression | 0.8427 | 0.9722 | 0.4430 | 0.6087 |
-| Complement Naive Bayes | 0.8427 | 0.8542 | 0.5190 | 0.6457 |
-| Linear SVM | **0.8741** | 0.8644 | **0.6456** | **0.7391** |
+Four classification approaches are evaluated:
 
-Linear SVM achieves the highest accuracy, recall and F1-score among the evaluated models.
-
-## 6. Error Analysis
-
-Error analysis is performed on Linear SVM predictions to identify:
-
-- False Positives (FP)
-- False Negatives (FN)
-
-A total of 36 misclassified comments are exported into `Linear SVM Error Analysis.csv` for further inspection.
-
-## 7. Project Files
-
-| File | Description |
+| Model | Description |
 |---|---|
-| `threadcomment.py` | Main Python implementation |
-| `Linear SVM Error Analysis.csv` | Misclassified comments |
-| `Figure_1.png` | Confusion matrix visualization |
-| `linear_svm_model.pkl` | Saved Linear SVM model |
-| `tfidf_vectorizer.pkl` | Saved TF-IDF vectorizer |
-| `Threads English Hate Speech Dataset.csv` | Threads dataset |
+| Majority-Class Baseline | Predicts the most frequent class in the training data. |
+| Logistic Regression | Linear classification algorithm for binary text classification. |
+| Complement Naive Bayes | Probabilistic classifier suitable for imbalanced text classification tasks. |
+| Linear SVM | Linear Support Vector Machine used to classify text based on learned decision boundaries. |
 
-## 8. Requirements
+### 4. Hyperparameter Tuning
 
-The project uses Python and the following libraries:
+GridSearchCV with 5-fold StratifiedKFold cross-validation is used to identify suitable hyperparameters for each machine learning model.
 
-- pandas
-- numpy
-- scikit-learn
-- matplotlib
-- seaborn
-- joblib
+The optimisation metric is the F1-score of the Hate class.
 
-Install the required libraries using:
+| Model | Parameter | Search Values | Best Parameter |
+|---|---|---|---|
+| Logistic Regression | C | 0.1, 1, 10, 100 | 100 |
+| Complement Naive Bayes | alpha | 0.01, 0.1, 1, 10 | 0.01 |
+| Linear SVM | C | 0.1, 1, 10 | 10 |
 
-```bash
-pip install pandas numpy scikit-learn matplotlib seaborn joblib
+## Experimental Results
+
+The following results are obtained from the held-out test set of 286 comments.
+
+| Model | Accuracy | Hate Precision | Hate Recall | Hate F1-score |
+|---|---:|---:|---:|---:|
+| Majority-Class Baseline | 72.38% | 0.000 | 0.000 | 0.000 |
+| Logistic Regression | **88.11%** | **0.881** | 0.658 | **0.754** |
+| Complement Naive Bayes | 86.71% | 0.806 | **0.684** | 0.740 |
+| Linear SVM | 87.06% | 0.828 | 0.671 | 0.741 |
+
+Logistic Regression achieves the highest test accuracy, Hate-class precision and Hate-class F1-score among the evaluated models. Complement Naive Bayes obtains the highest Hate-class recall, indicating that it identifies a larger proportion of actual Hate comments.
+
+These results demonstrate differences in the classification performance of the evaluated models, particularly in their ability to identify the minority Hate class.
+
+## Error Analysis
+
+Classification errors are examined using the Linear SVM model.
+
+The analysis identifies two types of classification errors:
+
+- **False Negative (FN):** An actual Hate comment incorrectly predicted as Non-Hate.
+- **False Positive (FP):** An actual Non-Hate comment incorrectly predicted as Hate.
+
+The Linear SVM produces:
+
+| Error Type | Number of Comments |
+|---|---:|
+| False Negatives | 26 |
+| False Positives | 11 |
+| **Total Misclassified** | **37** |
+
+The error analysis output is used to examine misclassified comments and understand the limitations of the classification model.
+
+## Technologies and Libraries
+
+- Python
+- Pandas
+- Scikit-learn
+- Matplotlib
+- Joblib / Pickle (for model persistence, depending on the implementation)
+
+## Project Structure
+
+The repository may contain the following files and outputs:
+
+```text
+English-Hate-Speech-Detection/
+│
+├── threadcomment.py
+├── README.md
+├── requirements.txt
+│
+├── linear_svm_error_analysis.csv
+├── model_comparison_results.csv
+├── confusion_matrix.png
+│
+├── majority_class_classifier_pipeline.pkl
+├── logistic_regression_pipeline.pkl
+├── complement_naive_bayes_pipeline.pkl
+└── linear_svm_pipeline.pkl
 ```
 
-## 9. How to Run
+*The structure above represents the intended repository organisation. File names should match the actual files uploaded to the repository.*
 
-1. Clone or download this repository.
-2. Ensure the dataset CSV file is available at the file path specified in the Python script.
-3. Install the required Python libraries.
-4. Run the following command:
+## How to Run the Project
+
+### 1. Clone the Repository
+
+```bash
+git clone https://github.com/anisazamir04/English-Hate-Speech-Detection.git
+```
+
+### 2. Navigate to the Project Directory
+
+```bash
+cd English-Hate-Speech-Detection
+```
+
+### 3. Install Dependencies
+
+```bash
+pip install -r requirements.txt
+```
+
+### 4. Prepare the Dataset
+
+Place the dataset file in the project directory and ensure that its filename and location match the path specified in `threadcomment.py`.
+
+### 5. Run the Python Script
 
 ```bash
 python threadcomment.py
 ```
 
-The script performs dataset inspection, data preparation, TF-IDF feature extraction, model training, evaluation and error analysis.
+The script executes the classification workflow, including dataset loading, feature extraction, model training, hyperparameter tuning and model evaluation. It also generates the relevant evaluation outputs and saves the trained model pipelines, depending on the configured output paths.
 
-## 10. Limitations
+## Working Prototype
 
-This implementation evaluates the models using an in-domain train-test split from a single Threads dataset. It does not currently perform cross-dataset evaluation.
+The implementation serves as a working prototype for binary hate speech classification. It also allows users to test new English comments and obtain predicted labels of Hate or Non-Hate using the trained classification model.
 
-## 11. Development Tools
+Predictions from new comments are intended for demonstration purposes and should not be treated as definitive assessments of harmful language.
 
-- Python
-- Visual Studio Code
-- Scikit-learn
-- GitHub
+## Limitations
+
+The classification system is developed using a specific collection of English-language Threads comments. Its performance may differ when applied to other social media platforms, datasets or language varieties. The system also relies on the quality and consistency of the dataset labels and preprocessing procedures.
+
+The model should therefore be regarded as an experimental classification prototype rather than a fully reliable hate speech moderation system.
+
+## Author
+
+**Group F – STINK3114 Natural Language Processing**
+
+**Project:** English Hate Speech Detection on Threads

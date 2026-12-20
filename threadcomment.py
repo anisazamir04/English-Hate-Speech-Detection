@@ -1,5 +1,23 @@
+# ============================================================
+# STEP 1: IMPORT LIBRARIES
+# ============================================================
+
+import os
+import re
+import joblib
+import numpy as np
+import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
+
+from sklearn.pipeline import Pipeline, FeatureUnion
+from sklearn.feature_extraction.text import TfidfVectorizer
+
+from sklearn.model_selection import (
+    train_test_split,
+    GridSearchCV,
+    StratifiedKFold
+)
 
 from sklearn.metrics import (
     accuracy_score,
@@ -7,116 +25,193 @@ from sklearn.metrics import (
     recall_score,
     f1_score,
     confusion_matrix,
-    classification_report
+    classification_report,
+    make_scorer
 )
 
-from sklearn.model_selection import train_test_split
-from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.naive_bayes import ComplementNB
 from sklearn.svm import LinearSVC
 
-# ==========================================
-# ENGLISH HATE SPEECH DETECTION
-# Assignment 3b: NLP Model Implementation
-# ==========================================
 
-# 1. Import libraries
-import pandas as pd
-import numpy as np
+# ============================================================
+# STEP 2: CONFIGURATION
+# ============================================================
 
-# 2. Load dataset
-file_path = "Threads English Hate Speech Dataset.csv"
+print("\n================================================")
+print("ENGLISH HATE SPEECH DETECTION")
+print("================================================")
 
-df = pd.read_csv(file_path)
+FILE_PATH = "Threads English Hate Speech Dataset.csv"
 
-# 3. Display dataset information
-print("===== DATASET INFORMATION =====")
+RANDOM_STATE = 42
+TEST_SIZE = 0.20
+
+LABELS = ["Hate", "Non-Hate"]
+
+OUTPUT_DIR = "results"
+MODEL_DIR = "saved_models"
+
+os.makedirs(OUTPUT_DIR, exist_ok=True)
+os.makedirs(MODEL_DIR, exist_ok=True)
+
+
+# ============================================================
+# STEP 3: LOAD DATASET
+# ============================================================
+
+print("\n===== DATASET LOADING =====")
+
+if not os.path.exists(FILE_PATH):
+    raise FileNotFoundError(
+        f"Dataset not found: {FILE_PATH}"
+    )
+
+df = pd.read_csv(FILE_PATH)
 
 print("\nDataset Shape:")
 print(df.shape)
 
-print("\nColumn Names:")
+print("\nOriginal Column Names:")
 print(df.columns.tolist())
 
-print("\nFirst 5 Rows:")
+# Required dataset columns
+required_columns = [
+    "ID",
+    "Original Comment",
+    "Cleaned Comment",
+    "Label"
+]
+
+missing_columns = [
+    column for column in required_columns
+    if column not in df.columns
+]
+
+if missing_columns:
+    raise ValueError(
+        f"Required columns missing: {missing_columns}"
+    )
+
+# Retain only the four required columns
+df = df[required_columns].copy()
+
+print("\nFinal Dataset Shape:")
+print(df.shape)
+
+print("\nFinal Dataset Columns:")
+print(df.columns.tolist())
+
+print("\nFirst Five Records:")
 print(df.head())
 
 print("\nDataset Information:")
 df.info()
 
-# 4. Check missing values
-print("\n===== MISSING VALUES =====")
+
+# ============================================================
+# STEP 4: DATA VALIDATION
+# ============================================================
+
+print("\n===== DATA VALIDATION =====")
+
+# Missing values
+print("\nMissing Values:")
 print(df.isnull().sum())
 
-# 5. Check duplicate records
-print("\n===== DUPLICATE RECORDS =====")
-print("Duplicate rows:", df.duplicated().sum())
+if df.isnull().any().any():
+    raise ValueError(
+        "Missing values detected. Please inspect the dataset."
+    )
 
-# 6. Check label distribution
-print("\n===== LABEL DISTRIBUTION =====")
+# Duplicate records
+duplicate_count = df.duplicated().sum()
+
+print("\nDuplicate Records:")
+print("Duplicate rows:", duplicate_count)
+
+if duplicate_count > 0:
+    raise ValueError(
+        "Duplicate records detected. "
+        "Please resolve them before training."
+    )
+
+# Duplicate IDs
+duplicate_ids = df["ID"].duplicated().sum()
+
+print("\nDuplicate IDs:")
+print(duplicate_ids)
+
+if duplicate_ids > 0:
+    raise ValueError(
+        "Duplicate IDs detected."
+    )
+
+# Empty cleaned comments
+empty_comments = (
+    df["Cleaned Comment"]
+    .astype(str)
+    .str.strip()
+    .eq("")
+    .sum()
+)
+
+print("\nEmpty Cleaned Comments:")
+print(empty_comments)
+
+if empty_comments > 0:
+    raise ValueError(
+        "Empty cleaned comments detected."
+    )
+
+# Label validation
+expected_labels = {"Hate", "Non-Hate"}
+actual_labels = set(df["Label"].unique())
+
+print("\nUnique Labels:")
+print(actual_labels)
+
+if actual_labels != expected_labels:
+    raise ValueError(
+        f"Unexpected labels found: {actual_labels}"
+    )
+
+# Label distribution
+print("\nLabel Distribution:")
 print(df["Label"].value_counts())
 
 print("\nLabel Percentages:")
-print(df["Label"].value_counts(normalize=True) * 100)
+print(
+    (df["Label"].value_counts(normalize=True) * 100)
+    .round(2)
+)
 
-# 7. Check domain distribution
-print("\n===== DOMAIN DISTRIBUTION =====")
-print(df["Domain"].value_counts())
-
-print("\n===== DATA LOADING COMPLETED =====")
-
+print("\n===== DATA VALIDATION COMPLETED =====")
 
 
-# ==========================================
-# STEP 2: DATA PREPARATION
-# ==========================================
+# ============================================================
+# STEP 5: DATA PREPARATION
+# ============================================================
 
 print("\n===== DATA PREPARATION =====")
 
-# Check empty cleaned comments
-empty_comments = df["Cleaned Comment"].fillna("").str.strip().eq("").sum()
-
-print("Empty cleaned comments:", empty_comments)
-
-# Check valid labels
-print("\nUnique Labels:")
-print(df["Label"].unique())
-
-expected_labels = {"Hate", "Non-Hate"}
-
-if set(df["Label"].unique()) != expected_labels:
-    raise ValueError("Unexpected labels found.")
-
-if empty_comments > 0:
-    raise ValueError("Empty cleaned comments detected.")
-
-# Define features and target
-X = df["Cleaned Comment"]
+X = df["Cleaned Comment"].astype(str)
 y = df["Label"]
 
-# Split dataset (80:20)
-train_df, test_df = train_test_split(
-    df,
-    test_size=0.20,
-    random_state=42,
-    stratify=df["Label"]
+X_train, X_test, y_train, y_test = train_test_split(
+    X,
+    y,
+    test_size=TEST_SIZE,
+    random_state=RANDOM_STATE,
+    stratify=y
 )
 
-# Separate training and testing data
-X_train = train_df["Cleaned Comment"]
-X_test = test_df["Cleaned Comment"]
-
-y_train = train_df["Label"]
-y_test = test_df["Label"]
-
-# Display results
 print("\n===== TRAIN-TEST SPLIT =====")
 
-print("Total samples:", len(df))
-print("Training samples:", len(train_df))
-print("Testing samples:", len(test_df))
+print("Total Samples:", len(df))
+print("Training Samples:", len(X_train))
+print("Testing Samples:", len(X_test))
 
 print("\nTraining Label Distribution:")
 print(y_train.value_counts())
@@ -124,104 +219,255 @@ print(y_train.value_counts())
 print("\nTesting Label Distribution:")
 print(y_test.value_counts())
 
+# Verify expected split
+assert len(X_train) == 1141
+assert len(X_test) == 286
+
+assert y_train.value_counts()["Hate"] == 315
+assert y_train.value_counts()["Non-Hate"] == 826
+
+assert y_test.value_counts()["Hate"] == 79
+assert y_test.value_counts()["Non-Hate"] == 207
+
+print("\nExpected stratified split verified.")
+
 print("\n===== DATA PREPARATION COMPLETED =====")
 
 
+# ============================================================
+# STEP 6: COMBINED TF-IDF FEATURE EXTRACTION
+# ============================================================
 
-# ==========================================
-# STEP 3: TF-IDF FEATURE EXTRACTION
-# ==========================================
+print("\n===== TF-IDF FEATURE EXTRACTION SETUP =====")
 
-print("\n===== TF-IDF FEATURE EXTRACTION =====")
+def create_feature_union():
 
-# Initialize TF-IDF Vectorizer
-tfidf_vectorizer = TfidfVectorizer(
-    max_features=5000,
-    ngram_range=(1, 2)
+    word_tfidf = TfidfVectorizer(
+        analyzer="word",
+        ngram_range=(1, 2)
+    )
+
+    char_tfidf = TfidfVectorizer(
+        analyzer="char",
+        ngram_range=(3, 5)
+    )
+
+    combined_tfidf = FeatureUnion([
+        ("word", word_tfidf),
+        ("char", char_tfidf)
+    ])
+
+    return combined_tfidf
+
+
+print("Word-level TF-IDF: Unigrams and Bigrams")
+print("Character-level TF-IDF: 3-grams to 5-grams")
+print("Feature extraction will be fitted within each training fold.")
+
+
+# ============================================================
+# STEP 7: CROSS-VALIDATION CONFIGURATION
+# ============================================================
+
+print("\n===== CROSS-VALIDATION SETUP =====")
+
+cv_strategy = StratifiedKFold(
+    n_splits=5,
+    shuffle=True,
+    random_state=RANDOM_STATE
 )
 
-# Fit on training data and transform training data
-X_train_tfidf = tfidf_vectorizer.fit_transform(X_train)
+hate_f1_scorer = make_scorer(
+    f1_score,
+    pos_label="Hate",
+    zero_division=0
+)
 
-# Transform testing data using the same vectorizer
-X_test_tfidf = tfidf_vectorizer.transform(X_test)
-
-# Display TF-IDF results
-print("Training TF-IDF Shape:", X_train_tfidf.shape)
-print("Testing TF-IDF Shape:", X_test_tfidf.shape)
-
-print("Number of TF-IDF Features:",
-      len(tfidf_vectorizer.get_feature_names_out()))
-
-print("\n===== TF-IDF COMPLETED =====")
+print("Cross-validation: 5-fold StratifiedKFold")
+print("Scoring Metric: Hate-class F1-score")
 
 
+# ============================================================
+# STEP 8: MODEL CONFIGURATION
+# ============================================================
 
-# ==========================================
-# STEP 4: MODEL TRAINING
-# ==========================================
+print("\n===== MODEL CONFIGURATION =====")
 
-print("\n===== MODEL TRAINING =====")
+# Each model receives its own TF-IDF transformer.
+# This avoids sharing a fitted transformer between pipelines.
 
-# Initialize models
-models = {
-    "Majority-Class Classifier": DummyClassifier(
-        strategy="most_frequent"
-    ),
+model_configurations = {
 
-    "Logistic Regression": LogisticRegression(
-        max_iter=1000,
-        random_state=42
-    ),
+    "Logistic Regression": {
+        "pipeline": Pipeline([
+            ("features", create_feature_union()),
+            ("classifier", LogisticRegression(
+                max_iter=2000,
+                random_state=RANDOM_STATE
+            ))
+        ]),
 
-    "Complement Naive Bayes": ComplementNB(),
+        "parameters": {
+            "classifier__C": [0.1, 1, 10, 100]
+        }
+    },
 
-    "Linear SVM": LinearSVC(
-        random_state=42
-    )
+    "Complement Naive Bayes": {
+        "pipeline": Pipeline([
+            ("features", create_feature_union()),
+            ("classifier", ComplementNB())
+        ]),
+
+        "parameters": {
+            "classifier__alpha": [0.01, 0.1, 1, 10]
+        }
+    },
+
+    "Linear SVM": {
+        "pipeline": Pipeline([
+            ("features", create_feature_union()),
+            ("classifier", LinearSVC(
+                random_state=RANDOM_STATE
+            ))
+        ]),
+
+        "parameters": {
+            "classifier__C": [0.1, 1, 10]
+        }
+    }
 }
 
-# Train each model
-for model_name, model in models.items():
-    model.fit(X_train_tfidf, y_train)
-    print(f"{model_name}: Training completed")
 
-print("\n===== ALL MODELS TRAINED SUCCESSFULLY =====")
+# ============================================================
+# STEP 9: MAJORITY-CLASS BASELINE
+# ============================================================
+
+print("\n===== MAJORITY-CLASS BASELINE =====")
+
+baseline_model = DummyClassifier(
+    strategy="most_frequent"
+)
+
+baseline_model.fit(
+    X_train.to_numpy().reshape(-1, 1),
+    y_train
+)
+
+print("Majority-Class Classifier training completed.")
 
 
+# ============================================================
+# STEP 10: GRIDSEARCHCV MODEL TRAINING
+# ============================================================
 
-# ==========================================
-# STEP 5: MODEL EVALUATION
-# ==========================================
+print("\n===== GRIDSEARCHCV MODEL TRAINING =====")
+
+trained_models = {
+    "Majority-Class Classifier": baseline_model
+}
+
+best_parameters = {}
+
+for model_name, configuration in model_configurations.items():
+
+    print(f"\n===== {model_name} =====")
+
+    grid_search = GridSearchCV(
+        estimator=configuration["pipeline"],
+        param_grid=configuration["parameters"],
+        scoring=hate_f1_scorer,
+        cv=cv_strategy,
+        refit=True,
+        n_jobs=-1,
+        verbose=1
+    )
+
+    grid_search.fit(X_train, y_train)
+
+    trained_models[model_name] = grid_search.best_estimator_
+
+    best_parameters[model_name] = grid_search.best_params_
+
+    print("\nBest Parameters:")
+    print(grid_search.best_params_)
+
+    print(
+        "Best Cross-Validation Hate F1:",
+        round(grid_search.best_score_, 4)
+    )
+
+print("\n===== ALL MODEL TRAINING COMPLETED =====")
+
+
+# ============================================================
+# STEP 11: TF-IDF FEATURE COUNT
+# ============================================================
+
+print("\n===== TF-IDF FEATURE COUNT =====")
+
+# Use the fitted feature extractor from the selected
+# Linear SVM pipeline.
+
+svm_pipeline = trained_models["Linear SVM"]
+
+fitted_features = svm_pipeline.named_steps["features"]
+
+feature_count = len(
+    fitted_features.get_feature_names_out()
+)
+
+print("Total Combined TF-IDF Features:", feature_count)
+
+
+# ============================================================
+# STEP 12: MODEL EVALUATION
+# ============================================================
 
 print("\n===== MODEL EVALUATION =====")
 
 results = []
+confusion_matrices = {}
 
-for model_name, model in models.items():
+for model_name, model in trained_models.items():
 
-    # Predict testing data
-    y_pred = model.predict(X_test_tfidf)
+    if model_name == "Majority-Class Classifier":
+        y_pred = model.predict(
+            X_test.to_numpy().reshape(-1, 1)
+        )
+    else:
+        y_pred = model.predict(X_test)
 
-    # Calculate evaluation metrics
     accuracy = accuracy_score(y_test, y_pred)
+
     precision = precision_score(
-        y_test, y_pred,
-        pos_label="Hate",
-        zero_division=0
-    )
-    recall = recall_score(
-        y_test, y_pred,
-        pos_label="Hate",
-        zero_division=0
-    )
-    f1 = f1_score(
-        y_test, y_pred,
+        y_test,
+        y_pred,
         pos_label="Hate",
         zero_division=0
     )
 
-    # Store results
+    recall = recall_score(
+        y_test,
+        y_pred,
+        pos_label="Hate",
+        zero_division=0
+    )
+
+    f1 = f1_score(
+        y_test,
+        y_pred,
+        pos_label="Hate",
+        zero_division=0
+    )
+
+    cm = confusion_matrix(
+        y_test,
+        y_pred,
+        labels=LABELS
+    )
+
+    confusion_matrices[model_name] = cm
+
     results.append({
         "Model": model_name,
         "Accuracy": accuracy,
@@ -231,128 +477,149 @@ for model_name, model in models.items():
     })
 
     print(f"\n===== {model_name} =====")
+
     print("Accuracy:", round(accuracy, 4))
     print("Precision:", round(precision, 4))
     print("Recall:", round(recall, 4))
     print("F1-Score:", round(f1, 4))
 
     print("\nConfusion Matrix:")
-    print(confusion_matrix(
-        y_test,
-        y_pred,
-        labels=["Hate", "Non-Hate"]
-    ))
+    print(cm)
 
     print("\nClassification Report:")
-    print(classification_report(
-        y_test,
-        y_pred,
-        labels=["Hate", "Non-Hate"],
-        zero_division=0
-    ))
 
-# Create comparison table
+    print(
+        classification_report(
+            y_test,
+            y_pred,
+            labels=LABELS,
+            zero_division=0
+        )
+    )
+
+
+# Save model comparison
 results_df = pd.DataFrame(results)
 
 print("\n===== MODEL COMPARISON =====")
 print(results_df.to_string(index=False))
 
-print("\n===== MODEL EVALUATION COMPLETED =====")
+results_df.to_csv(
+    os.path.join(OUTPUT_DIR, "Model Comparison Results.csv"),
+    index=False,
+    encoding="utf-8-sig"
+)
+
+# Save best hyperparameters
+hyperparameter_df = pd.DataFrame([
+    {
+        "Model": model_name,
+        "Best Parameters": str(parameters)
+    }
+    for model_name, parameters in best_parameters.items()
+])
+
+hyperparameter_df.to_csv(
+    os.path.join(OUTPUT_DIR, "Best Hyperparameters.csv"),
+    index=False,
+    encoding="utf-8-sig"
+)
+
+print("\nModel evaluation results exported.")
 
 
-
-# ==========================================
-# STEP 6: CONFUSION MATRIX VISUALIZATION
-# ==========================================
+# ============================================================
+# STEP 13: CONFUSION MATRIX VISUALIZATION
+# ============================================================
 
 print("\n===== CONFUSION MATRIX VISUALIZATION =====")
 
-fig, axes = plt.subplots(2, 2, figsize=(12, 10))
+fig, axes = plt.subplots(
+    2, 2,
+    figsize=(12, 10)
+)
 
 axes = axes.flatten()
 
-for i, (model_name, model) in enumerate(models.items()):
+for index, (model_name, cm) in enumerate(
+    confusion_matrices.items()
+):
 
-    # Predict testing data
-    y_pred = model.predict(X_test_tfidf)
-
-    # Generate confusion matrix
-    cm = confusion_matrix(
-        y_test,
-        y_pred,
-        labels=["Hate", "Non-Hate"]
-    )
-
-    # Plot confusion matrix
     sns.heatmap(
         cm,
         annot=True,
         fmt="d",
         cmap="Blues",
-        xticklabels=["Hate", "Non-Hate"],
-        yticklabels=["Hate", "Non-Hate"],
-        ax=axes[i]
+        xticklabels=LABELS,
+        yticklabels=LABELS,
+        ax=axes[index]
     )
 
-    axes[i].set_title(model_name)
-    axes[i].set_xlabel("Predicted Label")
-    axes[i].set_ylabel("Actual Label")
+    axes[index].set_title(model_name)
+    axes[index].set_xlabel("Predicted Label")
+    axes[index].set_ylabel("Actual Label")
 
 plt.tight_layout()
+
+plt.savefig(
+    os.path.join(
+        OUTPUT_DIR,
+        "Confusion Matrix Comparison.png"
+    ),
+    dpi=300,
+    bbox_inches="tight"
+)
+
 plt.show()
 
-print("\n===== VISUALIZATION COMPLETED =====")
+print("Confusion matrix visualisation completed.")
 
 
+# ============================================================
+# STEP 14: LINEAR SVM ERROR ANALYSIS
+# ============================================================
 
-# ==========================================
-# STEP 7: ERROR ANALYSIS
-# ==========================================
+print("\n===== LINEAR SVM ERROR ANALYSIS =====")
 
-print("\n===== ERROR ANALYSIS (LINEAR SVM) =====")
+svm_model = trained_models["Linear SVM"]
 
-# Get Linear SVM model
-svm_model = models["Linear SVM"]
+y_pred_svm = svm_model.predict(X_test)
 
-# Predict testing data
-y_pred_svm = svm_model.predict(X_test_tfidf)
+error_analysis_df = df.loc[X_test.index].copy()
 
-# Create error analysis dataframe
-error_analysis_df = test_df.copy()
-
-error_analysis_df["Actual Label"] = y_test.values
+error_analysis_df["Actual Label"] = y_test
 error_analysis_df["Predicted Label"] = y_pred_svm
 
-# Identify prediction errors
 error_analysis_df["Error Type"] = np.where(
     (error_analysis_df["Actual Label"] == "Hate") &
     (error_analysis_df["Predicted Label"] == "Non-Hate"),
+
     "False Negative",
+
     np.where(
         (error_analysis_df["Actual Label"] == "Non-Hate") &
         (error_analysis_df["Predicted Label"] == "Hate"),
+
         "False Positive",
         "Correct"
     )
 )
 
-# Extract incorrect predictions only
 errors_df = error_analysis_df[
     error_analysis_df["Error Type"] != "Correct"
 ].copy()
 
-# Display error counts
 print("\nError Distribution:")
 print(errors_df["Error Type"].value_counts())
 
-# Display all misclassified comments
+print("\nTotal Misclassified Comments:", len(errors_df))
+
 print("\n===== MISCLASSIFIED COMMENTS =====")
 
 print(
     errors_df[
         [
             "ID",
-            "Domain",
             "Original Comment",
             "Cleaned Comment",
             "Actual Label",
@@ -362,104 +629,135 @@ print(
     ].to_string(index=False)
 )
 
-print("\nTotal Misclassified Comments:", len(errors_df))
-
 print("\n===== ERROR ANALYSIS COMPLETED =====")
 
 
-
-# ==========================================
-# STEP 8: EXPORT ERROR ANALYSIS RESULTS
-# ==========================================
+# ============================================================
+# STEP 15: EXPORT ERROR ANALYSIS
+# ============================================================
 
 print("\n===== EXPORTING ERROR ANALYSIS =====")
 
-# Export misclassified comments to CSV
 errors_df.to_csv(
-    "Linear SVM Error Analysis.csv",
+    os.path.join(
+        OUTPUT_DIR,
+        "Linear SVM Error Analysis.csv"
+    ),
     index=False,
     encoding="utf-8-sig"
 )
 
-print("Error analysis successfully exported.")
-print("File: Linear SVM Error Analysis.csv")
-print("Total records exported:", len(errors_df))
-
-print("\n===== EXPORT COMPLETED =====")
+print("Error analysis exported successfully.")
 
 
+# ============================================================
+# STEP 16: SAVE TRAINED MODEL PIPELINES
+# ============================================================
 
-# ==========================================
-# STEP 9: SAVE TRAINED MODEL
-# ==========================================
+print("\n===== SAVING FINAL MODEL PIPELINES =====")
 
-print("\n===== SAVING TRAINED MODEL =====")
+for model_name, model in trained_models.items():
 
-import joblib
+    filename = (
+        model_name.lower()
+        .replace(" ", "_")
+        .replace("-", "_")
+        + "_pipeline.pkl"
+    )
 
-# Save Linear SVM model
+    joblib.dump(
+        model,
+        os.path.join(MODEL_DIR, filename)
+    )
+
+    print(f"{model_name} saved: {filename}")
+
+
+# Save all models together
 joblib.dump(
-    models["Linear SVM"],
-    "linear_svm_model.pkl"
+    trained_models,
+    os.path.join(MODEL_DIR, "all_trained_models.pkl")
 )
 
-# Save TF-IDF Vectorizer
-joblib.dump(
-    tfidf_vectorizer,
-    "tfidf_vectorizer.pkl"
-)
-
-print("Linear SVM model saved successfully.")
-print("TF-IDF Vectorizer saved successfully.")
-
-print("\n===== MODEL SAVING COMPLETED =====")
+print("\nAll final model pipelines saved successfully.")
 
 
+# ============================================================
+# STEP 17: TEST NEW COMMENTS
+# ============================================================
 
-# ==========================================
-# STEP 10: TEST NEW COMMENTS
-# ==========================================
+print("\n===== NEW COMMENT PREDICTION =====")
 
-print("\n===== TESTING NEW COMMENTS =====")
+# This cleaning function removes punctuation and symbols
+# while retaining letters, numbers and whitespace.
+# Confirm that it matches the preprocessing used to create
+# the dataset's Cleaned Comment column.
 
-import joblib
-import re
-
-# Load the saved model and TF-IDF vectorizer
-loaded_model = joblib.load("linear_svm_model.pkl")
-loaded_vectorizer = joblib.load("tfidf_vectorizer.pkl")
-
-# Function to clean new comments
 def clean_new_comment(comment):
+
     comment = comment.lower()
-    comment = re.sub(r"http\S+|www\S+", "", comment)
-    comment = re.sub(r"[^\w\s]", " ", comment)
+
+    # Remove punctuation and symbols
+    comment = re.sub(r"[^\w\s]", "", comment)
+
+    # Normalize whitespace
     comment = re.sub(r"\s+", " ", comment)
+
     return comment.strip()
 
-# Enter new comments for testing
+
 new_comments = [
     "People from this community deserve respect.",
     "I hate these people and they should not be allowed here.",
     "Everyone deserves equal rights and treatment."
 ]
 
-# Apply text cleaning
 cleaned_comments = [
-    clean_new_comment(comment) for comment in new_comments
+    clean_new_comment(comment)
+    for comment in new_comments
 ]
 
-# Convert comments into TF-IDF features
-new_comments_tfidf = loaded_vectorizer.transform(cleaned_comments)
+# Use the complete Linear SVM pipeline.
+# The pipeline automatically applies TF-IDF.
 
-# Predict labels
-predictions = loaded_model.predict(new_comments_tfidf)
+predictions = svm_model.predict(cleaned_comments)
 
-# Display results
-print("\n===== PREDICTION RESULTS =====")
+print("\n===== NEW COMMENT PREDICTION RESULTS =====")
 
-for comment, prediction in zip(new_comments, predictions):
-    print("\nOriginal Comment:", comment)
+for original, cleaned, prediction in zip(
+    new_comments,
+    cleaned_comments,
+    predictions
+):
+
+    print("\nOriginal Comment:", original)
+    print("Cleaned Comment:", cleaned)
     print("Predicted Label:", prediction)
 
-print("\n===== TESTING COMPLETED =====")
+
+# ============================================================
+# STEP 18: FINAL SUMMARY
+# ============================================================
+
+print("\n================================================")
+print("EXPERIMENT COMPLETED")
+print("================================================")
+
+print("Total Dataset Samples:", len(df))
+print("Training Samples:", len(X_train))
+print("Testing Samples:", len(X_test))
+
+print("Combined TF-IDF Features:", feature_count)
+
+print("\nFinal Model Comparison:")
+print(results_df.to_string(index=False))
+
+print("\nBest Hyperparameters:")
+for model_name, parameters in best_parameters.items():
+    print(model_name, ":", parameters)
+
+print("\nOutput folders:")
+print("Results:", OUTPUT_DIR)
+print("Saved Models:", MODEL_DIR)
+
+print("\nAll processes completed successfully.")

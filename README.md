@@ -1,6 +1,6 @@
 # English-Hate-Speech-Detection
 
-English Hate Speech Detection using Machine Learning and TF-IDF with Error Analysis.
+**English Hate Speech Detection Using Machine Learning and TF-IDF with Error Analysis**
 
 ## 1. Project Overview
 
@@ -27,16 +27,16 @@ The dataset contains the following required columns:
 
 The script checks the required columns, removes rows with blank comments or labels, and validates the classification labels before model training.
 
-**Note:** The dataset is not required to be stored inside the GitHub repository. Place the Excel file in the `data` folder or directly in the project folder before running the script.
+**Note:** The dataset is not included in the GitHub repository. Place the Excel file in the `data` folder or directly in the project folder before running the script.
 
 ## 3. Machine Learning Models
 
 The implementation compares four classification approaches:
 
-1. Majority-Class Baseline – Uses the most frequent class as its prediction.
-2. Logistic Regression – Supervised classification algorithm with balanced class weights.
-3. Complement Naive Bayes – Classification algorithm suitable for text data.
-4. Linear Support Vector Machine (Linear SVM) – Linear classification algorithm with balanced class weights.
+1. **Majority-Class Baseline** – Uses the most frequent class as its prediction.
+2. **Logistic Regression** – Supervised classification algorithm with balanced class weights.
+3. **Complement Naive Bayes** – Classification algorithm suitable for text data.
+4. **Linear Support Vector Machine (Linear SVM)** – Linear classification algorithm with balanced class weights.
 
 GridSearchCV with 5-fold Stratified Cross-Validation is used to identify the best hyperparameters for the three supervised models. Macro F1-score is used as the model selection metric.
 
@@ -44,8 +44,8 @@ GridSearchCV with 5-fold Stratified Cross-Validation is used to identify the bes
 
 The project uses a combined TF-IDF feature representation consisting of:
 
-- Word-level TF-IDF with unigram and bigram features (1, 2).
-- Character-level TF-IDF with character n-grams ranging from 2 to 5.
+- **Word-level TF-IDF:** Unigram and bigram features (1, 2).
+- **Character-level TF-IDF:** Character n-grams ranging from 2 to 5.
 
 Both feature representations are combined using FeatureUnion before classification.
 
@@ -71,9 +71,9 @@ Linear SVM error analysis is conducted to identify incorrectly classified test c
 ```text
 English-Hate-Speech-Detection/
 │
-├── threadcomment.py
+├── English_Hate_Speech_Assignment_3B.py
 ├── requirements.txt
-├── README.txt
+├── README.md
 │
 ├── data/
 │   └── Threads English Hate Speech Dataset Cleaned(1).xlsx
@@ -133,13 +133,13 @@ python -m pip install -r requirements.txt
 **Step 5:** Run the Python implementation:
 
 ```bash
-python threadcomment.py
+python English_Hate_Speech_Assignment_3B.py
 ```
 
 **Step 6:** After execution, check the `results` folder for generated evaluation outputs and the `saved_models` folder for trained model files.
 
 ## 9. Working Prototype
 
-The Python implementation provides a working prototype of the English hate speech detection workflow. It automates dataset validation, feature extraction, model training, hyperparameter optimisation, classification and performance evaluation.
+The Python implementation, `English_Hate_Speech_Assignment_3B.py`, provides a working prototype of the English hate speech detection workflow. It automates dataset validation, feature extraction, model training, hyperparameter optimisation, classification and performance evaluation.
 
 The generated outputs support model comparison and error analysis, while the saved model files allow the trained classifiers to be reused.

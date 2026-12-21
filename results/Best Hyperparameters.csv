@@ -1,4 +1,0 @@
-﻿Model,Best Parameters
-Logistic Regression,{'classifier__C': 100}
-Complement Naive Bayes,{'classifier__alpha': 0.01}
-Linear SVM,{'classifier__C': 10}
